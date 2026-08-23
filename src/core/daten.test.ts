@@ -1,0 +1,275 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { Tree } from './tree.ts'
+import { SearchIndex } from './search.ts'
+import { indexVariants } from './search.ts'
+import type { BildData, BlurbData, MetaData, NodeTuple, StadtTuple } from './types.ts'
+
+/**
+ * Prueft die erzeugten Spieldaten, nicht den Code.
+ *
+ * Diese Datei ist der Grund, warum der Deploy-Workflow die Tests vor dem Bauen
+ * laufen laesst: Ein Datenstand, in dem Koeln und Duesseldorf sich nicht mehr in
+ * derselben Region treffen, kommt gar nicht erst online. Die Pipeline selbst
+ * prueft schon beim Schreiben, aber sie laeuft nur, wenn jemand sie startet —
+ * diese Tests laufen bei jedem Push.
+ */
+
+const DATEN = path.resolve(__dirname, '../../public/data')
+
+function lies<T>(datei: string): T {
+  return JSON.parse(fs.readFileSync(path.join(DATEN, datei), 'utf8')) as T
+}
+
+const baum = lies<{ ebenen: string[]; nodes: NodeTuple[]; hidden: Record<string, string[]> }>('baum.json')
+const staedteRoh = lies<{ staedte: StadtTuple[]; thumbPrefix: string }>('staedte.json')
+const sucheRoh = lies<{ entries: [string, number][] }>('suche.json')
+const meta = lies<MetaData>('meta.json')
+
+const tree = new Tree({ ebenen: baum.ebenen, nodes: baum.nodes })
+const staedte = staedteRoh.staedte
+
+const stadtKnoten = new Set(staedte.map(([n]) => n))
+
+/**
+ * Sucht den Baumknoten einer Stadt ueber ihren angezeigten deutschen Namen.
+ *
+ * Ausdruecklich nur unter den Staedten: "Berlin" und "Hamburg" heissen auch
+ * Bundeslaender, und die stehen im Baum weiter oben. Ohne diese Einschraenkung
+ * pruefte der Test die Lage des Landes statt die der Stadt.
+ */
+function knotenNamens(name: string): number {
+  const i = baum.nodes.findIndex(
+    (_, index) => stadtKnoten.has(index) && tree.nameOf(index, 'de') === name,
+  )
+  expect(i, 'Keine Stadt namens ' + name).toBeGreaterThanOrEqual(0)
+  return i
+}
+
+/** Dieselbe Stadt, aber als Index in der Staedteliste. */
+function stadtNamens(name: string): number {
+  const node = knotenNamens(name)
+  const i = staedte.findIndex(([n]) => n === node)
+  expect(i, name + ' ist keine spielbare Stadt').toBeGreaterThanOrEqual(0)
+  return i
+}
+
+describe('Baum', () => {
+  it('hat genau eine Wurzel, und die steht vorn', () => {
+    expect(baum.nodes[0][1]).toBe(-1)
+    expect(baum.nodes.filter((n) => n[1] === -1)).toHaveLength(1)
+  })
+
+  it('nennt jeden Elternknoten vor seinem Kind', () => {
+    baum.nodes.forEach((n, i) => {
+      if (i === 0) return
+      expect(n[1], 'Knoten ' + i + ' (' + n[3] + ')').toBeGreaterThanOrEqual(0)
+      expect(n[1]).toBeLessThan(i)
+    })
+  })
+
+  it('gibt jedem Knoten mindestens einen Namen', () => {
+    // Kontinente und Grossregionen fuehren keinen ortsueblichen Namen, dafuer
+    // beide Sprachfelder. Staedte und Laender fuehren umgekehrt immer einen.
+    for (const n of baum.nodes) expect((n[3] || n[4] || n[5]).length).toBeGreaterThan(0)
+  })
+
+  it('laesst Kontinent und Grossregion ohne ortsueblichen Namen', () => {
+    baum.nodes.forEach((n, i) => {
+      const ebene = tree.ebeneOf(i)
+      if (ebene !== 'kontinent' && ebene !== 'grossregion' && ebene !== 'welt') return
+      expect(n[3], tree.nameOf(i, 'de')).toBe('')
+      expect(tree.ortIfDistinct(i, 'de')).toBeNull()
+      expect(tree.ortIfDistinct(i, 'en')).toBeNull()
+      expect(tree.nameOf(i, 'de').length).toBeGreaterThan(0)
+      expect(tree.nameOf(i, 'en').length).toBeGreaterThan(0)
+    })
+  })
+
+  it('vergibt jede GeoNames-Kennung nur einmal', () => {
+    const ids = new Set(baum.nodes.map((n) => n[0]))
+    expect(ids.size).toBe(baum.nodes.length)
+  })
+
+  it('kennt die sieben Ebenen', () => {
+    for (const ebene of ['welt', 'kontinent', 'grossregion', 'land', 'region', 'bezirk', 'stadt']) {
+      expect(baum.ebenen, ebene + ' fehlt').toContain(ebene)
+    }
+  })
+
+  it('bleibt flach genug, dass eine Runde spielbar ist', () => {
+    const tiefen = staedte.map(([node]) => tree.depthOf(node))
+    expect(Math.max(...tiefen)).toBeLessThanOrEqual(7)
+    expect(Math.min(...tiefen)).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('Staedte', () => {
+  it('sind nach Einwohnerzahl absteigend sortiert', () => {
+    for (let i = 1; i < staedte.length; i++) {
+      expect(staedte[i][1]).toBeLessThanOrEqual(staedte[i - 1][1])
+    }
+  })
+
+  it('zeigen jede auf einen eigenen Blattknoten', () => {
+    const knoten = new Set(staedte.map(([n]) => n))
+    expect(knoten.size).toBe(staedte.length)
+  })
+
+  it('haengen alle unter einem Land und einem Kontinent', () => {
+    for (const [node] of staedte) {
+      expect(tree.vorfahrAufEbene(node, 'land'), tree.nameOf(node, 'de')).toBeGreaterThanOrEqual(0)
+      expect(tree.vorfahrAufEbene(node, 'kontinent'), tree.nameOf(node, 'de')).toBeGreaterThanOrEqual(0)
+    }
+  })
+
+  it('haben alle eine Einwohnerzahl oberhalb der kleinsten Untergrenze', () => {
+    for (const [, einwohner] of staedte) expect(einwohner).toBeGreaterThanOrEqual(meta.grenzen.dach)
+  })
+
+  it('lassen bei jeder waehlbaren Mindestgroesse genug uebrig', () => {
+    for (const grenze of [0, 150_000, 500_000, 1_000_000, 5_000_000]) {
+      const uebrig = staedte.filter(([, e]) => e >= grenze).length
+      expect(uebrig, 'Mindestgroesse ' + grenze).toBeGreaterThan(20)
+    }
+  })
+})
+
+describe('Geografische Stichproben', () => {
+  it('legt Koeln und Duesseldorf in dieselbe Region', () => {
+    const gemeinsam = tree.lca(knotenNamens('Köln'), knotenNamens('Düsseldorf'))
+    expect(['region', 'bezirk']).toContain(tree.ebeneOf(gemeinsam))
+  })
+
+  it('legt Koeln und Muenchen in dasselbe Land, aber nicht in dieselbe Region', () => {
+    const koeln = knotenNamens('Köln')
+    const gemeinsam = tree.lca(koeln, knotenNamens('München'))
+    expect(tree.ebeneOf(gemeinsam)).toBe('land')
+    expect(tree.nameOf(gemeinsam, 'de')).toBe('Deutschland')
+  })
+
+  it('bringt Koeln naeher an Duesseldorf als an Muenchen', () => {
+    const koeln = knotenNamens('Köln')
+    const nah = tree.stepsToTarget(knotenNamens('Düsseldorf'), koeln)
+    const fern = tree.stepsToTarget(knotenNamens('München'), koeln)
+    expect(nah).toBeLessThan(fern)
+  })
+
+  it('trifft Paris und Berlin in Westeuropa, nicht erst in Europa', () => {
+    const gemeinsam = tree.lca(knotenNamens('Paris'), knotenNamens('Berlin'))
+    expect(tree.ebeneOf(gemeinsam)).toBe('grossregion')
+    expect(tree.nameOf(gemeinsam, 'de')).toBe('Westeuropa')
+  })
+
+  it('trifft Berlin und Tokio erst auf der Welt', () => {
+    const gemeinsam = tree.lca(knotenNamens('Berlin'), knotenNamens('Tokio'))
+    expect(tree.ebeneOf(gemeinsam)).toBe('welt')
+  })
+
+  it('haelt Wien und Zuerich naeher beieinander als Wien und Lissabon', () => {
+    const wien = knotenNamens('Wien')
+    expect(tree.stepsToTarget(knotenNamens('Zürich'), wien)).toBeLessThanOrEqual(
+      tree.stepsToTarget(knotenNamens('Lissabon'), wien),
+    )
+  })
+
+  it('uebersetzt die grossen Ausnahmen ins Deutsche', () => {
+    for (const name of ['Mailand', 'Kopenhagen', 'Prag', 'Warschau', 'Moskau', 'Rom']) {
+      expect(() => stadtNamens(name)).not.toThrow()
+    }
+  })
+})
+
+describe('Suchindex', () => {
+  const suche = new SearchIndex({ entries: sucheRoh.entries })
+
+  it('kennt jede Stadt unter mindestens einem Begriff', () => {
+    const bekannt = new Set(sucheRoh.entries.map(([, stadt]) => stadt))
+    expect(bekannt.size).toBe(staedte.length)
+  })
+
+  it('verweist nur auf vorhandene Staedte', () => {
+    for (const [, stadt] of sucheRoh.entries) {
+      expect(stadt).toBeGreaterThanOrEqual(0)
+      expect(stadt).toBeLessThan(staedte.length)
+    }
+  })
+
+  it('enthaelt zu jedem angezeigten Namen auch die passende Variante', () => {
+    for (const name of ['München', 'Köln', 'Zürich', 'Malmö']) {
+      const stadt = stadtNamens(name)
+      for (const variante of indexVariants(name)) {
+        expect(sucheRoh.entries, name + ' fehlt als ' + variante).toContainEqual([variante, stadt])
+      }
+    }
+  })
+
+  it('findet Staedte ueber ihren fremdsprachigen Namen', () => {
+    expect(suche.search('Milano')).toContain(stadtNamens('Mailand'))
+    expect(suche.search('muenchen')).toContain(stadtNamens('München'))
+  })
+})
+
+describe('Nachgeladene Dateien', () => {
+  const ids = new Set(baum.nodes.map((n) => String(n[0])))
+
+  it('nennt zu jedem Bild Urheber und Lizenz', () => {
+    const bilder = lies<BildData>('bilder.json')
+    expect(Object.keys(bilder).length).toBeGreaterThan(staedte.length * 0.5)
+    for (const [id, b] of Object.entries(bilder)) {
+      expect(ids, 'Bild zu unbekannter Kennung ' + id).toContain(id)
+      expect(b.autor.length, id).toBeGreaterThan(0)
+      expect(b.lizenz.length, id).toBeGreaterThan(0)
+      expect(b.url.length, id).toBeGreaterThan(0)
+    }
+  })
+
+  it('haengt Steckbriefe und Gebietstexte an bekannte Kennungen', () => {
+    for (const datei of ['steckbriefe.de.json', 'gebiete.de.json']) {
+      const texte = lies<BlurbData>(datei)
+      expect(Object.keys(texte).length, datei).toBeGreaterThan(100)
+      for (const [id, b] of Object.entries(texte)) {
+        expect(ids, datei + ': unbekannte Kennung ' + id).toContain(id)
+        expect(b.text.length, datei + ' ' + id).toBeGreaterThan(0)
+        expect(b.url.startsWith('https://'), datei + ' ' + id).toBe(true)
+      }
+    }
+  })
+
+  it('traegt zu jeder nachladbaren Datei einen Inhaltsstempel', () => {
+    for (const datei of [
+      'steckbriefe.de.json',
+      'steckbriefe.en.json',
+      'gebiete.de.json',
+      'gebiete.en.json',
+      'bilder.json',
+    ]) {
+      expect(meta.textVersion[datei], datei).toMatch(/^[0-9a-f]{8}$/)
+    }
+  })
+
+  it('beschreibt sich in meta.json richtig', () => {
+    expect(meta.counts.knoten).toBe(baum.nodes.length)
+    expect(meta.counts.staedte).toBe(staedte.length)
+    expect(meta.counts.laender).toBe(baum.nodes.filter((_, i) => tree.ebeneOf(i) === 'land').length)
+    expect(meta.builtAt).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+})
+
+describe('Weggefaltete Ebenen', () => {
+  it('verweisen nur auf vorhandene Knoten', () => {
+    for (const key of Object.keys(baum.hidden)) {
+      const i = Number(key)
+      expect(i).toBeGreaterThanOrEqual(0)
+      expect(i).toBeLessThan(baum.nodes.length)
+      expect(baum.hidden[key].length).toBeGreaterThan(0)
+    }
+  })
+
+  it('lassen Kontinent und Land stehen', () => {
+    // Beide Ebenen tragen die Auswahl im Spiel und duerfen nie wegfallen.
+    expect(baum.nodes.filter((_, i) => tree.ebeneOf(i) === 'kontinent').length).toBeGreaterThan(3)
+    expect(baum.nodes.filter((_, i) => tree.ebeneOf(i) === 'land').length).toBeGreaterThan(100)
+  })
+})
