@@ -27,13 +27,18 @@ export interface TreeData {
 }
 
 /**
- * Eine spielbare Stadt als Tupel: [ Index des Blattknotens, Einwohnerzahl ].
+ * Eine spielbare Stadt als Tupel:
+ * [ Index des Blattknotens, Einwohnerzahl, Breitengrad, Laengengrad ].
  *
  * Der Name steht im zugehoerigen Baumknoten und wird hier nicht wiederholt.
  * Die Liste ist nach Einwohnerzahl absteigend sortiert, damit jede waehlbare
  * Mindestgroesse ein Praefix davon ist.
+ *
+ * Die Koordinaten stehen auf drei Nachkommastellen, das sind rund hundert Meter.
+ * Genauer waere zwecklos: Sie tragen nur die Luftlinie zwischen zwei Staedten,
+ * und die wird auf ganze Kilometer gerundet angezeigt.
  */
-export type StadtTuple = [node: number, einwohner: number]
+export type StadtTuple = [node: number, einwohner: number, lat: number, lon: number]
 
 export interface StaedteData {
   staedte: StadtTuple[]

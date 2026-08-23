@@ -2,6 +2,7 @@ import type { GameData } from '../data/load.ts'
 import type { GameState } from '../core/game.ts'
 import type { Lang } from '../core/types.ts'
 import { t, zahl } from '../i18n/strings.ts'
+import { kmText } from '../core/geo.ts'
 
 /**
  * Die bisherigen Tipps als Protokoll, neuester zuerst.
@@ -95,6 +96,15 @@ export function GuessList({ data, state, lang }: Props) {
                   <span className="text-[12px] text-flechte">
                     ·{' '}
                     {g.steps === 1 ? t(lang, 'nochEinSchritt') : t(lang, 'nochSchritte', { n: g.steps })}
+                  </span>
+                  {/*
+                    Die Luftlinie steht neben der Ebenenzahl, weil sie dasselbe
+                    misst und doch etwas anderes sagt: Aachen und Görlitz teilen
+                    sich Deutschland und liegen siebenhundert Kilometer
+                    auseinander.
+                  */}
+                  <span className={'text-[12px] ' + skala.text}>
+                    · {t(lang, 'luftlinie', { km: kmText(g.km, lang) })}
                   </span>
                   {istBester && <span className="etikett text-nah">· {t(lang, 'besterTipp')}</span>}
                 </div>

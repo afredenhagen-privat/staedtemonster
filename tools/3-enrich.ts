@@ -34,6 +34,9 @@ export interface PoolStadt {
   region: string
   bezirk: string
   einwohner: number
+  /** Fuer die Luftlinie zwischen zwei Staedten. */
+  lat: number
+  lon: number
   /** Zahl der Wikipedia-Sprachversionen, als Mass fuer Bekanntheit. */
   sitelinks: number
   titelDe?: string
@@ -77,6 +80,8 @@ async function main(): Promise<void> {
       region: s.region,
       bezirk: s.bezirk,
       einwohner: s.einwohner,
+      lat: s.lat,
+      lon: s.lon,
       sitelinks: w.sitelinks ?? 0,
       titelDe: w.titelDe,
       titelEn: w.titelEn,

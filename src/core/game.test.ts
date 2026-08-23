@@ -12,6 +12,7 @@ import {
   staedteImGebiet,
   takeHint,
 } from './game.ts'
+import { entfernungKm } from './geo.ts'
 import { TESTBAUM } from './tree.test.ts'
 
 /*
@@ -29,6 +30,15 @@ const tree = new Tree(TESTBAUM)
 
 /** Blattknoten der spielbaren Staedte, in der Reihenfolge der Staedteliste. */
 const STADT_KNOTEN = [4, 5, 7, 9, 12]
+
+/** Koordinaten derselben Staedte, fuer die Luftlinie. */
+const STADT_ORT: Array<[lat: number, lon: number]> = [
+  [50.933, 6.95], // Köln
+  [51.222, 6.776], // Düsseldorf
+  [48.137, 11.575], // München
+  [45.464, 9.19], // Mailand
+  [35.69, 139.692], // Tokio
+]
 const KOELN = 0
 const DUESSELDORF = 1
 const MUENCHEN = 2
@@ -41,7 +51,10 @@ function rundeAufKoeln(maxGuesses = 20) {
 }
 
 function rate(state: ReturnType<typeof rundeAufKoeln>, stadt: number) {
-  return applyGuess(state, tree, stadt, STADT_KNOTEN[stadt])
+  const ziel = STADT_ORT[state.target]
+  const getippt = STADT_ORT[stadt]
+  const km = entfernungKm(getippt[0], getippt[1], ziel[0], ziel[1])
+  return applyGuess(state, tree, stadt, STADT_KNOTEN[stadt], km)
 }
 
 describe('applyGuess', () => {
@@ -69,6 +82,32 @@ describe('applyGuess', () => {
     const einmal = rate(rundeAufKoeln(), MUENCHEN)
     const zweimal = rate(einmal, MUENCHEN)
     expect(zweimal.guesses).toHaveLength(1)
+  })
+
+  it('haelt die Luftlinie zur gesuchten Stadt fest', () => {
+    const nach = rate(rundeAufKoeln(), DUESSELDORF)
+    // Koeln nach Duesseldorf sind rund 34 Kilometer.
+    expect(nach.guesses[0].km).toBeGreaterThan(30)
+    expect(nach.guesses[0].km).toBeLessThan(38)
+  })
+
+  it('meldet beim Treffer eine Luftlinie von null', () => {
+    const nach = rate(rundeAufKoeln(), KOELN)
+    expect(nach.guesses[0].km).toBe(0)
+  })
+
+  it('haelt Luftlinie und Gebietsebene auseinander', () => {
+    /*
+     * Die beiden Masse sind unabhaengig voneinander und muessen beide stimmen.
+     * Muenchen teilt sich mit Koeln Deutschland und ist zwei Ebenen entfernt,
+     * Mailand erst Europa und drei. In Kilometern gilt dieselbe Reihenfolge —
+     * hier decken sich beide, und das ist der Normalfall.
+     */
+    let s = rate(rundeAufKoeln(), MUENCHEN)
+    s = rate(s, MAILAND)
+    const [muenchen, mailand] = s.guesses
+    expect(muenchen.steps).toBeLessThan(mailand.steps)
+    expect(muenchen.km).toBeLessThan(mailand.km)
   })
 
   it('markiert den bis dahin besten Tipp', () => {

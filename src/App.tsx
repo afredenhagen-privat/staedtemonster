@@ -18,6 +18,7 @@ import {
   type GameState,
 } from './core/game.ts'
 import { dayKey, dailyIndex, puzzleNumber } from './core/daily.ts'
+import { entfernungKm, kmText } from './core/geo.ts'
 import { groessenKurz } from './core/share.ts'
 import type { BlurbData, Lang } from './core/types.ts'
 import { t, zahl } from './i18n/strings.ts'
@@ -245,12 +246,22 @@ export function App() {
   const uebrig = ohneLimit ? null : state.maxGuesses - state.guesses.length
   const letzterTipp = state.guesses.at(-1)
 
+  /*
+   * Die Luftlinie wird hier gerechnet und nicht in der Spiellogik: Dort steht
+   * ein Baum aus Indizes, und Koordinaten waeren eine zweite Datenquelle, die
+   * nur durchgereicht wuerde.
+   */
+  const ziel = data.staedte[state.target]
   const eingabe = (
     <GuessInput
       data={data}
       state={state}
       lang={lang}
-      onGuess={(stadt) => setState(applyGuess(state, data.tree, stadt, data.staedte[stadt].node))}
+      onGuess={(stadt) => {
+        const getippt = data.staedte[stadt]
+        const km = entfernungKm(getippt.lat, getippt.lon, ziel.lat, ziel.lon)
+        setState(applyGuess(state, data.tree, stadt, getippt.node, km))
+      }}
     />
   )
 
@@ -524,7 +535,9 @@ export function App() {
                           ' · ' +
                           (letzterTipp.steps === 1
                             ? t(lang, 'nochEinSchritt')
-                            : t(lang, 'nochSchritte', { n: letzterTipp.steps }))}
+                            : t(lang, 'nochSchritte', { n: letzterTipp.steps })) +
+                          ' · ' +
+                          t(lang, 'luftlinie', { km: kmText(letzterTipp.km, lang) })}
                     </span>
                   )}
                 </div>

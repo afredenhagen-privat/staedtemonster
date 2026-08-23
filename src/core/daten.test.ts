@@ -3,6 +3,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Tree } from './tree.ts'
 import { SearchIndex } from './search.ts'
+import { entfernungKm } from './geo.ts'
 import { indexVariants } from './search.ts'
 import type { BildData, BlurbData, MetaData, NodeTuple, StadtTuple } from './types.ts'
 
@@ -126,6 +127,39 @@ describe('Staedte', () => {
 
   it('haben alle eine Einwohnerzahl oberhalb der kleinsten Untergrenze', () => {
     for (const [, einwohner] of staedte) expect(einwohner).toBeGreaterThanOrEqual(meta.grenzen.dach)
+  })
+
+  it('tragen alle eine brauchbare Koordinate', () => {
+    for (const [node, , lat, lon] of staedte) {
+      const name = tree.nameOf(node, 'de')
+      expect(Number.isFinite(lat), name).toBe(true)
+      expect(Number.isFinite(lon), name).toBe(true)
+      expect(Math.abs(lat), name).toBeLessThanOrEqual(90)
+      expect(Math.abs(lon), name).toBeLessThanOrEqual(180)
+      // Der Nullpunkt im Golf von Guinea ist der uebliche Platzhalter fuer
+      // "keine Koordinate". Dort liegt keine Stadt.
+      expect(lat === 0 && lon === 0, name).toBe(false)
+    }
+  })
+
+  it('liegen dort, wo die Luftlinie es erwarten laesst', () => {
+    const ort = (name: string): [number, number] => {
+      const node = knotenNamens(name)
+      const eintrag = staedte.find(([n]) => n === node)!
+      return [eintrag[2], eintrag[3]]
+    }
+    const km = (a: string, b: string): number => {
+      const [aLat, aLon] = ort(a)
+      const [bLat, bLon] = ort(b)
+      return entfernungKm(aLat, aLon, bLat, bLon)
+    }
+
+    // Koeln nach Duesseldorf rund 34 km, nach Berlin rund 477, nach Tokio 9.100.
+    expect(km('Köln', 'Düsseldorf')).toBeLessThan(45)
+    expect(km('Köln', 'Berlin')).toBeGreaterThan(440)
+    expect(km('Köln', 'Berlin')).toBeLessThan(520)
+    expect(km('Köln', 'Tokio')).toBeGreaterThan(8800)
+    expect(km('Köln', 'Tokio')).toBeLessThan(9500)
   })
 
   it('lassen bei jeder waehlbaren Mindestgroesse genug uebrig', () => {

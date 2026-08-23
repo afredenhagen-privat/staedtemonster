@@ -7,6 +7,7 @@ import { loadSteckbriefe } from '../data/load.ts'
 import type { BlurbData, Lang } from '../core/types.ts'
 import { t } from '../i18n/strings.ts'
 import { ebeneName } from '../i18n/ebenen.ts'
+import { kmText } from '../core/geo.ts'
 
 /**
  * Der aufgedeckte Teil der Weltgliederung, gezeichnet als Kladogramm.
@@ -249,7 +250,15 @@ export function TreeView({ tree, state, lang, modus, stadtVonKnoten, gebiete, st
                     x={n.x}
                     y={n.y}
                     name={tree.nameOf(index, lang)}
-                    ortsname={tree.ortIfDistinct(index, lang)}
+                    /*
+                     * Bei einer geratenen Stadt steht unter dem Namen die
+                     * Luftlinie statt des ortsueblichen Namens. Waehrend einer
+                     * Runde ist die Entfernung das Nuetzlichere; dass Mailand
+                     * auch Milano heisst, hilft beim Eingrenzen nicht weiter.
+                     */
+                    ortsname={
+                      tipp ? t(lang, 'luftlinie', { km: kmText(tipp.km, lang) }) : tree.ortIfDistinct(index, lang)
+                    }
                     ebene={ebeneName(tree.ebeneOf(index), lang)}
                     istStadt={istStadt}
                     schritte={tipp?.steps}

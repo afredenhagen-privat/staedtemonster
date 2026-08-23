@@ -3,7 +3,7 @@ import { buildShareText, feldFuer, groessenKurz } from './share.ts'
 import type { GameState, GuessResult } from './game.ts'
 
 function tipp(steps: number, correct = false): GuessResult {
-  return { stadt: steps, node: steps, lca: 0, steps, correct, insideTarget: false, isBest: false }
+  return { stadt: steps, node: steps, lca: 0, steps, km: steps * 100, correct, insideTarget: false, isBest: false }
 }
 
 function runde(guesses: GuessResult[], status: GameState['status'], maxGuesses = 20): GameState {

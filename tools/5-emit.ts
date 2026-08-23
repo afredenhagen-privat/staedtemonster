@@ -15,7 +15,7 @@ import { CONFIG } from './config.ts'
 import { PATHS, ensureDirs, readJson, writeJson } from './paths.ts'
 import { THUMB_PREFIX } from './commons.ts'
 import { indexVariants } from '../src/core/search.ts'
-import type { NodeTuple } from '../src/core/types.ts'
+import type { NodeTuple, StadtTuple } from '../src/core/types.ts'
 import type { PoolStadt } from './3-enrich.ts'
 import type { BuiltTree } from './4-build-tree.ts'
 
@@ -97,10 +97,17 @@ function main(): void {
    * sondern nur eine Grenze.
    */
   const sortiert = [...pool].sort((a, b) => b.einwohner - a.einwohner || a.ort.localeCompare(b.ort))
-  const staedte: Array<[node: number, einwohner: number]> = sortiert.map((p) => {
+  /*
+   * Drei Nachkommastellen bei den Koordinaten, also rund hundert Meter.
+   * Die volle Genauigkeit von GeoNames waere hier nur Ballast: Die Zahlen
+   * tragen die Luftlinie zwischen zwei Staedten, und die steht auf ganze
+   * Kilometer gerundet in der Anzeige.
+   */
+  const rund = (n: number): number => Math.round(n * 1000) / 1000
+  const staedte: StadtTuple[] = sortiert.map((p) => {
     const node = built.leafIndex[String(p.id)]
     if (node === undefined) throw new Error('Kein Baumknoten fuer ' + p.ort + ' (' + p.id + ')')
-    return [node, p.einwohner]
+    return [node, p.einwohner, rund(p.lat), rund(p.lon)]
   })
   const staedteData = { staedte, thumbPrefix: THUMB_PREFIX }
 
@@ -179,6 +186,14 @@ function main(): void {
   for (const p of sortiert) {
     if (!p.ort) fehler.push('Eine Stadt ohne Namen (' + p.id + ').')
     if (p.einwohner <= 0) fehler.push(p.ort + ' hat keine Einwohnerzahl.')
+    // Ohne Koordinate laesst sich keine Luftlinie rechnen. Der Nullpunkt im
+    // Golf von Guinea ist dabei genauso verdaechtig wie ein fehlender Wert.
+    if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon) || (p.lat === 0 && p.lon === 0)) {
+      fehler.push(p.ort + ' hat keine brauchbare Koordinate.')
+    }
+    if (Math.abs(p.lat) > 90 || Math.abs(p.lon) > 180) {
+      fehler.push(p.ort + ' liegt ausserhalb des Gradnetzes.')
+    }
   }
   for (const [id, b] of Object.entries(bilder)) {
     if (!b.autor || !b.lizenz) fehler.push('Bild zu ' + id + ' ohne Urheber- oder Lizenzangabe.')

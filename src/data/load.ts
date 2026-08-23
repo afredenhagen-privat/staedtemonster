@@ -15,6 +15,9 @@ export interface StadtEintrag {
   /** Index des Blattknotens im Baum. */
   node: number
   einwohner: number
+  /** Fuer die Luftlinie zur gesuchten Stadt. */
+  lat: number
+  lon: number
 }
 
 export interface GameData {
@@ -66,7 +69,12 @@ export function loadGameData(): Promise<GameData> {
 
     const tree = new Tree({ ebenen: baumRaw.ebenen, nodes: baumRaw.nodes })
 
-    const staedte: StadtEintrag[] = staedteRaw.staedte.map(([node, einwohner]) => ({ node, einwohner }))
+    const staedte: StadtEintrag[] = staedteRaw.staedte.map(([node, einwohner, lat, lon]) => ({
+      node,
+      einwohner,
+      lat,
+      lon,
+    }))
     const stadtKnoten = staedte.map((s) => s.node)
 
     const stadtVonKnoten = new Map<number, number>()

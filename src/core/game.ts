@@ -44,6 +44,15 @@ export interface GuessResult {
   lca: number
   /** Verbleibende Gebietsebenen vom gemeinsamen Gebiet bis zum Ziel. */
   steps: number
+  /**
+   * Luftlinie zur gesuchten Stadt in Kilometern.
+   *
+   * Die zweite, unabhaengige Auskunft neben der Gebietsebene — und oft die
+   * ehrlichere. Aachen und Goerlitz teilen sich Deutschland und liegen
+   * siebenhundert Kilometer auseinander, Aachen und Maastricht treffen sich
+   * erst in Westeuropa und sind dreissig Kilometer voneinander entfernt.
+   */
+  km: number
   correct: boolean
   /**
    * Der Tipp liegt im Baum unterhalb der Loesung.
@@ -94,8 +103,18 @@ export function alreadyGuessed(state: GameState, stadt: number): boolean {
 /**
  * Wertet einen Tipp aus. Gibt einen neuen Zustand zurueck, der alte bleibt
  * unveraendert, damit React den Wechsel sauber mitbekommt.
+ *
+ * Die Luftlinie kommt fertig herein, statt hier gerechnet zu werden. Die
+ * Spiellogik kennt nur Baumindizes und Zahlen; Koordinaten wuerden ihr eine
+ * zweite Datenquelle aufdraengen, nur damit sie eine Zahl weiterreicht.
  */
-export function applyGuess(state: GameState, tree: Tree, stadt: number, node: number): GameState {
+export function applyGuess(
+  state: GameState,
+  tree: Tree,
+  stadt: number,
+  node: number,
+  km: number,
+): GameState {
   if (state.status !== 'laeuft') return state
   if (alreadyGuessed(state, stadt)) return state
 
@@ -109,6 +128,7 @@ export function applyGuess(state: GameState, tree: Tree, stadt: number, node: nu
     node,
     lca,
     steps,
+    km,
     correct,
     insideTarget: !correct && lca === state.targetNode,
     isBest: steps < bestSoFar,

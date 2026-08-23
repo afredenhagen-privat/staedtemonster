@@ -51,6 +51,7 @@ const STRINGS = {
     innerhalb: 'Dein Tipp liegt innerhalb der Lösung.',
     besterTipp: 'bester Tipp',
     einwohner: '{n} Einwohner',
+    luftlinie: 'Luftlinie {km}',
 
     hinweis: 'Hinweis',
     hinweisNehmen: 'Hinweis nehmen',
@@ -145,6 +146,7 @@ const STRINGS = {
     innerhalb: 'Your guess lies inside the answer.',
     besterTipp: 'best guess',
     einwohner: '{n} inhabitants',
+    luftlinie: '{km} away',
 
     hinweis: 'Hint',
     hinweisNehmen: 'Take a hint',

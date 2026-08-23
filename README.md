@@ -10,6 +10,11 @@ dein Tipp und die Lösung gemeinsam haben. Aus "Lyon und die Lösung liegen beid
 Sieben Ebenen tief — Welt, Kontinent, Großregion, Land, Region, Bezirk, Stadt. Deutsch und Englisch,
 Tagesrätsel ohne Server, installierbar als PWA.
 
+Zu jedem Tipp steht außerdem die **Luftlinie** in Kilometern. Das ist die zweite, unabhängige
+Auskunft neben der Gebietsebene — und oft die ehrlichere: Aachen und Görlitz teilen sich
+Deutschland und liegen siebenhundert Kilometer auseinander, Aachen und Maastricht treffen sich erst
+in Westeuropa und sind dreißig Kilometer voneinander entfernt.
+
 ## Der wichtigste Punkt zur Architektur
 
 Es gibt zwei Datensätze, und sie werden getrennt beschafft:
