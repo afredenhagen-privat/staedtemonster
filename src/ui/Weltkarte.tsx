@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { geoNaturalEarth1, geoPath, geoCircle } from 'd3-geo'
 import { TransformWrapper, TransformComponent, type ReactZoomPanPinchRef } from 'react-zoom-pan-pinch'
 import type { GameData, Weltkarte as WeltkarteDaten } from '../data/load.ts'
+import { loadWeltkarteDetail } from '../data/load.ts'
 import { knownNode, type GameState } from '../core/game.ts'
 import type { Lang } from '../core/types.ts'
 import { t } from '../i18n/strings.ts'
@@ -15,9 +16,9 @@ import { kmText } from '../core/geo.ts'
  * Gebiet Asien" ist eine Auskunft, ein Punkt in Kasachstan mit einem Ring von
  * zweitausend Kilometern darum ist eine Landkarte.
  *
- * Die Umrisse kommen von Natural Earth in der Auflösung 1:110 Millionen, als
- * fertiges GeoJSON neben den übrigen Spieldaten. Es sind keine Kacheln aus dem
- * Netz — die Karte funktioniert offline wie alles andere hier auch.
+ * Die Umrisse kommen von Natural Earth, als fertiges GeoJSON neben den übrigen
+ * Spieldaten. Es sind keine Kacheln aus dem Netz — die Karte funktioniert
+ * offline wie alles andere hier auch.
  */
 
 /** Maße der Zeichenfläche. Das Verhältnis passt zur Natural-Earth-Projektion. */
@@ -40,6 +41,16 @@ const KM_JE_GRAD = 111.319
  */
 const MAX_RINGE = 3
 
+/**
+ * Ab welcher Vergrößerung die feine Karte nachgeladen wird.
+ *
+ * Bei doppelter Vergrößerung fängt die grobe Auflösung an, eckig zu werden —
+ * dänische Inseln verschwinden, die Adria wird zum Rechteck. Vorher lohnt der
+ * Nachschlag nicht: Es sind vierhundert Kilobyte, und in der Weltansicht wäre
+ * kein einziger Meter davon zu sehen.
+ */
+const DETAIL_AB = 2.2
+
 interface Props {
   data: GameData
   state: GameState
@@ -58,15 +69,55 @@ function waerme(steps: number): { fuellung: string; strich: string; text: string
 export function Weltkarte({ data, state, lang, karte }: Props) {
   const zoom = useRef<ReactZoomPanPinchRef | null>(null)
 
+  /**
+   * Die aktuelle Vergrößerung.
+   *
+   * Sie wird gebraucht, um alles gegenzurechnen, was keine Landkarte ist:
+   * Punkte und Beschriftungen. Ohne das wächst beim Hineinzoomen der ganze
+   * Bildschirminhalt gleichmäßig mit, und man sieht am Ende genau dasselbe wie
+   * vorher, nur größer — der Zoom bringt dann keinen Gewinn an Erkennbarkeit.
+   */
+  const [zoomStufe, setZoomStufe] = useState(1)
+  const [detail, setDetail] = useState<WeltkarteDaten | null>(null)
+  const [detailLaedt, setDetailLaedt] = useState(false)
+
+  /**
+   * Die feine Karte kommt erst, wenn wirklich hineingezoomt wird, und bleibt
+   * dann. Ein Zurückschalten auf die grobe wäre sichtbares Flackern für nichts:
+   * Sie liegt danach ohnehin im Cache.
+   *
+   * Dass ein Abruf schon läuft, merkt sich eine Referenz und kein Zustand. Mit
+   * Zustand hing das Nachladen fest: Der Effekt setzte "lädt gerade", das
+   * änderte seine eigene Abhängigkeit, sein Aufräumer brach den eben erst
+   * gestarteten Abruf ab — und beim nächsten Durchlauf verhinderte genau dieses
+   * "lädt gerade" einen neuen Versuch.
+   */
+  const angefordert = useRef(false)
+  useEffect(() => {
+    if (zoomStufe < DETAIL_AB || angefordert.current) return
+    angefordert.current = true
+    setDetailLaedt(true)
+    loadWeltkarteDetail().then((k) => {
+      if (k.features.length > 0) setDetail(k)
+      setDetailLaedt(false)
+    })
+  }, [zoomStufe])
+
+  const umrisse = detail ?? karte
+
   const projektion = useMemo(() => {
-    if (!karte) return null
+    if (!umrisse || umrisse.features.length === 0) return null
     /*
      * Natural Earth als Projektion: ein Kompromiss, der weder Flächen noch
      * Winkel exakt trifft, dafür aber keine davon so grob verzerrt wie Mercator.
      * Grönland soll nicht größer aussehen als Afrika.
+     *
+     * Eingepasst wird immer auf die grobe Karte. Die feine reicht ein paar
+     * Inseln weiter nach außen, und ohne diesen festen Bezug spränge das Bild
+     * in dem Moment, in dem sie ankommt.
      */
-    return geoNaturalEarth1().fitSize([BREITE, HOEHE], karte)
-  }, [karte])
+    return geoNaturalEarth1().fitSize([BREITE, HOEHE], karte ?? umrisse)
+  }, [umrisse, karte])
 
   const pfad = useMemo(() => (projektion ? geoPath(projektion) : null), [projektion])
 
@@ -96,12 +147,38 @@ export function Weltkarte({ data, state, lang, karte }: Props) {
     return out
   }, [data, state])
 
+  /**
+   * Die Landmassen, einmal gezeichnet und dann liegen gelassen.
+   *
+   * Sie hängen ausdrücklich nicht an der Vergrößerung: Ihre Linienstärke hält
+   * das SVG selbst konstant (non-scaling-stroke), und so muss React beim Zoomen
+   * keine zweihundert Pfade anfassen.
+   */
+  const laender = useMemo(() => {
+    if (!umrisse || !pfad) return null
+    return umrisse.features.map((f) => {
+      const d = pfad(f)
+      if (!d) return null
+      // Natural Earth führt die ISO-Nummer als Zahl oder als Text.
+      const iso = String(f.id)
+      const betont = hervorgehoben.has(iso)
+      return (
+        <path
+          key={iso}
+          d={d}
+          vectorEffect="non-scaling-stroke"
+          className={betont ? 'fill-nah/25 stroke-nah/70' : 'fill-fach stroke-linie'}
+          strokeWidth={betont ? 0.9 : 0.5}
+        >
+          <title>{f.properties?.name ?? ''}</title>
+        </path>
+      )
+    })
+  }, [umrisse, pfad, hervorgehoben])
+
   /** Die Tipps mit ihren Koordinaten, der beste zuerst. */
   const tipps = useMemo(
-    () =>
-      state.guesses
-        .map((g) => ({ ...g, ort: data.staedte[g.stadt] }))
-        .sort((a, b) => a.km - b.km),
+    () => state.guesses.map((g) => ({ ...g, ort: data.staedte[g.stadt] })).sort((a, b) => a.km - b.km),
     [data, state],
   )
 
@@ -114,7 +191,7 @@ export function Weltkarte({ data, state, lang, karte }: Props) {
     zoom.current?.resetTransform(260)
   }, [state.guesses.length])
 
-  if (!karte || !pfad || !projektion) {
+  if (!umrisse || !pfad || !projektion) {
     return (
       <div className="flex h-full items-center justify-center px-8 text-center">
         <p className="animate-pulse font-tafel text-sm italic text-flechte">{t(lang, 'karteLaedt')}</p>
@@ -127,15 +204,24 @@ export function Weltkarte({ data, state, lang, karte }: Props) {
     return p ? [p[0], p[1]] : null
   }
 
+  /** Bildschirmmaß in Kartenmaß: Was hier durchgeht, bleibt beim Zoomen gleich groß. */
+  const fest = (px: number): number => px / zoomStufe
+
   return (
     <div className="relative h-full w-full overflow-hidden">
       <TransformWrapper
         ref={zoom}
         minScale={0.8}
-        maxScale={16}
+        maxScale={40}
         limitToBounds={false}
         doubleClick={{ mode: 'zoomIn' }}
         wheel={{ step: 0.08 }}
+        onTransformed={(_ref, zustand) => {
+          // Auf zwei Stellen gerundet, damit nicht jede Mausradbewegung ein
+          // Neuzeichnen der Beschriftungen auslöst.
+          const gerundet = Math.round(zustand.scale * 100) / 100
+          setZoomStufe((jetzt) => (jetzt === gerundet ? jetzt : gerundet))
+        }}
       >
         <TransformComponent wrapperClass="!h-full !w-full" contentClass="!h-full !w-full">
           <svg
@@ -143,28 +229,7 @@ export function Weltkarte({ data, state, lang, karte }: Props) {
             viewBox={`0 0 ${BREITE} ${HOEHE}`}
             preserveAspectRatio="xMidYMid meet"
           >
-            {/* Die Landmassen. Ein Grundton, damit die Tipps darauf zur Geltung kommen. */}
-            <g>
-              {karte.features.map((f) => {
-                const d = pfad(f)
-                if (!d) return null
-                // Natural Earth fuehrt die ISO-Nummer als Zahl oder als Text.
-                const iso = String(f.id)
-                const betont = hervorgehoben.has(iso)
-                return (
-                  <path
-                    key={iso}
-                    d={d}
-                    className={
-                      (betont ? 'fill-nah/25 stroke-nah/70 ' : 'fill-fach stroke-linie ') + 'transition-colors'
-                    }
-                    strokeWidth={betont ? 0.8 : 0.4}
-                  >
-                    <title>{f.properties?.name ?? ''}</title>
-                  </path>
-                )
-              })}
-            </g>
+            <g>{laender}</g>
 
             {/*
               Entfernungsringe um die besten Tipps. Auf jedem Ring liegt die
@@ -183,15 +248,20 @@ export function Weltkarte({ data, state, lang, karte }: Props) {
                     key={'ring' + g.stadt}
                     d={d}
                     fill="none"
+                    vectorEffect="non-scaling-stroke"
                     strokeWidth={1.2}
-                    strokeDasharray="4 4"
+                    strokeDasharray="5 5"
                     className={waerme(g.steps).strich + ' opacity-70'}
                   />
                 )
               })}
             </g>
 
-            {/* Die geratenen Städte. */}
+            {/*
+              Die geratenen Städte. Punktgröße und Schrift werden gegen die
+              Vergrößerung gerechnet: Beim Hineinzoomen rücken die Städte
+              auseinander, statt dass die Beschriftung mit ihnen wächst.
+            */}
             <g>
               {tipps.map((g) => {
                 const p = punkt(g.ort.lat, g.ort.lon)
@@ -201,15 +271,16 @@ export function Weltkarte({ data, state, lang, karte }: Props) {
                 return (
                   <g key={g.stadt} transform={`translate(${p[0]}, ${p[1]})`}>
                     <circle
-                      r={g.correct ? 5 : 3.5}
+                      r={fest(g.correct ? 5 : 3.5)}
+                      vectorEffect="non-scaling-stroke"
                       className={g.correct ? 'fill-zinnober stroke-zinnober' : ton.fuellung + ' ' + ton.strich}
                       strokeWidth={1}
                     />
                     <text
-                      x={0}
-                      y={-7}
+                      y={fest(-7)}
                       textAnchor="middle"
-                      className={'font-tafel text-[9px] ' + (g.correct ? 'fill-zinnober' : ton.text)}
+                      fontSize={fest(9)}
+                      className={'font-tafel ' + (g.correct ? 'fill-zinnober' : ton.text)}
                     >
                       {name}
                     </text>
@@ -226,12 +297,18 @@ export function Weltkarte({ data, state, lang, karte }: Props) {
                 if (!p) return null
                 return (
                   <g transform={`translate(${p[0]}, ${p[1]})`}>
-                    <circle r={9} className="fill-none stroke-zinnober" strokeWidth={1.5} />
-                    <circle r={3} className="fill-zinnober" />
+                    <circle
+                      r={fest(9)}
+                      className="fill-none stroke-zinnober"
+                      vectorEffect="non-scaling-stroke"
+                      strokeWidth={1.5}
+                    />
+                    <circle r={fest(3)} className="fill-zinnober" />
                     <text
-                      y={-13}
+                      y={fest(-13)}
                       textAnchor="middle"
-                      className="fill-zinnober font-tafel text-[11px] font-bold"
+                      fontSize={fest(11)}
+                      className="fill-zinnober font-tafel font-bold"
                     >
                       {data.tree.nameOf(state.targetNode, lang)}
                     </text>
@@ -259,7 +336,7 @@ export function Weltkarte({ data, state, lang, karte }: Props) {
       </button>
 
       <p className="absolute bottom-3 left-3 font-etikett text-[9px] text-flechte/60">
-        {t(lang, 'karteQuelle')}
+        {detailLaedt ? t(lang, 'karteDetailLaedt') : t(lang, 'karteQuelle')}
       </p>
     </div>
   )

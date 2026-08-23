@@ -11,7 +11,13 @@
  * waere eine weitere Bibliothek im Bundle, um eine Datei kleiner zu machen, die
  * gepackt ohnehin nur ein paar Dutzend Kilobyte wiegt.
  *
- * Ergebnis: public/data/weltkarte.json
+ * Es entstehen zwei Dateien. Die grobe liegt im Precache und ist die, mit der
+ * das Spiel startet: fuenfzig Kilobyte fuer eine Weltansicht, in der ohnehin
+ * kein Fjord zu erkennen waere. Die feine wird erst geholt, wenn jemand
+ * tatsaechlich hineinzoomt — dort wird die grobe sichtbar eckig, und dann sind
+ * die vierhundert Kilobyte gut angelegt.
+ *
+ * Ergebnis: public/data/weltkarte.json und weltkarte-detail.json
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -75,6 +81,13 @@ function rundeRing(ring: Ring): Ring {
   return out.length >= 4 ? out : ring
 }
 
+/** Die Ringe einer Geometrie, egal ob sie als Polygon oder MultiPolygon vorliegt. */
+function alsPolygone(geo: { type: string; coordinates: unknown }): Ring[][] {
+  if (geo.type === 'Polygon') return [geo.coordinates as Ring[]]
+  if (geo.type === 'MultiPolygon') return geo.coordinates as Ring[][]
+  return []
+}
+
 function rundeGeometrie(geo: { type: string; coordinates: unknown }): { type: string; coordinates: unknown } {
   if (geo.type === 'Polygon') {
     return { type: geo.type, coordinates: (geo.coordinates as Ring[]).map(rundeRing) }
@@ -88,14 +101,17 @@ function rundeGeometrie(geo: { type: string; coordinates: unknown }): { type: st
   return geo
 }
 
-function main(): void {
-  ensureDirs()
-  console.log('Schritt 6: Weltkarte erzeugen')
+/** Die beiden Aufloesungen: grob fuer den Start, fein fuers Hineinzoomen. */
+const STUFEN = [
+  { quelle: 'countries-110m.json', ziel: 'weltkarte.json' },
+  { quelle: 'countries-50m.json', ziel: 'weltkarte-detail.json' },
+] as const
 
+function baue(quellDatei: string, zielDatei: string): void {
   // Die Daten liegen im Paket world-atlas, das nur zur Bauzeit gebraucht wird.
-  const quelle = path.join(PATHS.root, 'node_modules', 'world-atlas', 'countries-110m.json')
+  const quelle = path.join(PATHS.root, 'node_modules', 'world-atlas', quellDatei)
   if (!fs.existsSync(quelle)) {
-    throw new Error('world-atlas fehlt. npm install nachholen.')
+    throw new Error('world-atlas fehlt oder kennt ' + quellDatei + ' nicht. npm install nachholen.')
   }
 
   const topo = JSON.parse(fs.readFileSync(quelle, 'utf8')) as Topology
@@ -116,7 +132,7 @@ function main(): void {
       const name = f.properties?.name ?? ''
       let id = f.id === undefined || f.id === null ? '' : String(f.id)
       if (!id || id === 'undefined' || id === '-99') {
-        id = ERSATZ_ID[name] ?? 'x-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+        id = ERSATZ_ID[name] ?? 'x-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-+$/, '')
         ohneKennung.push(name + ' -> ' + id)
       }
       return {
@@ -128,23 +144,47 @@ function main(): void {
       }
     })
 
-  const doppelt = features.map((f) => f.id).filter((id, i, alle) => alle.indexOf(id) !== i)
-  if (doppelt.length > 0) throw new Error('Doppelte Kennung auf der Karte: ' + doppelt.join(', '))
+  /*
+   * Umrisse mit derselben Kennung zusammenlegen.
+   *
+   * In der feinen Aufloesung fuehrt Natural Earth die Ashmore- und Cartier-Inseln
+   * als eigenen Umriss, gibt ihnen aber die ISO-Nummer Australiens — sie gehoeren
+   * ja dazu. Zwei Eintraege mit derselben Kennung waeren im Spiel zwei Laender:
+   * einer wuerde beim Hervorheben gefunden, der andere nicht.
+   */
+  const zusammengelegt = new Map<string, (typeof features)[number]>()
+  let verschmolzen = 0
+  for (const f of features) {
+    const vorhanden = zusammengelegt.get(f.id)
+    if (!vorhanden) {
+      zusammengelegt.set(f.id, f)
+      continue
+    }
+    verschmolzen++
+    vorhanden.geometry = {
+      type: 'MultiPolygon',
+      coordinates: [...alsPolygone(vorhanden.geometry), ...alsPolygone(f.geometry)],
+    }
+  }
+  if (verschmolzen > 0) console.log('    ' + verschmolzen + ' Umrisse mit ihrem Land zusammengelegt')
 
-  const karte = { type: 'FeatureCollection' as const, features }
+  const karte = { type: 'FeatureCollection' as const, features: [...zusammengelegt.values()] }
 
-  const datei = path.join(PATHS.out, 'weltkarte.json')
+  const datei = path.join(PATHS.out, zielDatei)
   writeJson(datei, karte)
 
   const roh = fs.statSync(datei).size
   const gz = zlib.gzipSync(Buffer.from(JSON.stringify(karte), 'utf8')).length
-  console.log('  ' + features.length + ' Laenderumrisse')
+  console.log('  ' + zielDatei + ': ' + features.length + ' Umrisse, ' + Math.round(roh / 1024) + ' KB roh, ' + Math.round(gz / 1024) + ' KB gepackt')
   if (ohneKennung.length > 0) {
-    console.log('  ohne ISO-Nummer, mit Ersatzkennung: ' + ohneKennung.join(', '))
+    console.log('    ohne ISO-Nummer, mit Ersatzkennung: ' + ohneKennung.join(', '))
   }
-  console.log(
-    '  weltkarte.json: ' + Math.round(roh / 1024) + ' KB roh, ' + Math.round(gz / 1024) + ' KB gepackt',
-  )
+}
+
+function main(): void {
+  ensureDirs()
+  console.log('Schritt 6: Weltkarte erzeugen')
+  for (const stufe of STUFEN) baue(stufe.quelle, stufe.ziel)
   console.log('Schritt 6 fertig.')
 }
 

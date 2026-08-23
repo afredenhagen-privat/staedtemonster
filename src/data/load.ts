@@ -184,8 +184,26 @@ export function loadBilder(version?: string): Promise<BildData> {
  * die fuenfzig Kilobyte nie: wer es tut, hat sie danach auch ohne Netz.
  */
 export function loadWeltkarte(): Promise<Weltkarte> {
-  return ladeNach<Weltkarte>('weltkarte.json', undefined, { type: 'FeatureCollection', features: [] })
+  return ladeNach<Weltkarte>('weltkarte.json', undefined, LEERE_KARTE)
 }
+
+/**
+ * Die feinen Umrisse, fuer den Fall dass jemand hineinzoomt.
+ *
+ * Vierhundert Kilobyte, also achtmal die grobe Karte. Sie liegen bewusst nicht
+ * im Precache: In der Weltansicht waere kein einziger Meter davon zu sehen. Wer
+ * hineinzoomt, holt sie einmal und hat sie danach im Laufzeit-Cache — dann auch
+ * ohne Netz.
+ *
+ * Schlaegt der Abruf fehl, kommt eine leere Sammlung zurueck und die Karte
+ * bleibt bei der groben Fassung. Das ist der richtige Ausgang: lieber eckige
+ * Kuesten als gar keine Karte.
+ */
+export function loadWeltkarteDetail(): Promise<Weltkarte> {
+  return ladeNach<Weltkarte>('weltkarte-detail.json', undefined, LEERE_KARTE)
+}
+
+const LEERE_KARTE: Weltkarte = { type: 'FeatureCollection', features: [] }
 
 /** Der Inhaltsstempel einer nachladbaren Datei, falls die Daten ihn kennen. */
 export function textVersion(data: GameData, datei: string): string | undefined {

@@ -34,15 +34,15 @@ export default defineConfig({
         runtimeCaching: [
           {
             /*
-             * Steckbriefe, Gebietstexte und Bildnachweise: erst bei Bedarf,
-             * danach dauerhaft.
+             * Steckbriefe, Gebietstexte, Bildnachweise und die feinen
+             * Kartenumrisse: erst bei Bedarf, danach dauerhaft.
              *
              * Die Adresse traegt den Inhaltsstempel aus meta.json als ?v=, deshalb
              * muss das Muster die Abfrage mitfassen. Neue Daten heissen neue
              * Adresse, ein alter Eintrag kann sie nicht beantworten. maxEntries
              * haelt eine Generation vor und raeumt aeltere weg.
              */
-            urlPattern: /\/data\/(steckbriefe|gebiete)\.[a-z]{2}\.json(\?|$)|\/data\/bilder\.json(\?|$)/,
+            urlPattern: /\/data\/(steckbriefe|gebiete)\.[a-z]{2}\.json(\?|$)|\/data\/(bilder|weltkarte-detail)\.json(\?|$)/,
             handler: 'StaleWhileRevalidate',
             options: {
               cacheName: 'staedtemonster-texte',

@@ -299,7 +299,11 @@ describe('Nachgeladene Dateien', () => {
 describe('Weltkarte', () => {
   const karte = lies<{
     type: string
-    features: Array<{ id: string; properties: { name: string }; geometry: { type: string } }>
+    features: Array<{
+      id: string
+      properties: { name: string }
+      geometry: { type: string; coordinates: unknown }
+    }>
   }>('weltkarte.json')
 
   it('ist eine Sammlung von Laenderumrissen', () => {
@@ -343,6 +347,26 @@ describe('Weltkarte', () => {
       expect(i).toBeLessThan(baum.nodes.length)
       expect(tree.ebeneOf(i), 'Knoten ' + i).toBe('land')
     }
+  })
+
+  it('liefert eine feinere Fassung zum Hineinzoomen', () => {
+    const fein = lies<{ features: Array<{ id: string; geometry: { coordinates: unknown } }> }>(
+      'weltkarte-detail.json',
+    )
+    // Mehr Umrisse und deutlich mehr Stuetzpunkte als die grobe Fassung.
+    expect(fein.features.length).toBeGreaterThanOrEqual(karte.features.length)
+
+    const punkte = (f: { geometry: { coordinates: unknown } }): number =>
+      JSON.stringify(f.geometry.coordinates).split('[').length
+    const grob = karte.features.reduce((a, f) => a + punkte(f), 0)
+    const genau = fein.features.reduce((a, f) => a + punkte(f), 0)
+    expect(genau).toBeGreaterThan(grob * 3)
+  })
+
+  it('vergibt auch in der feinen Fassung jede Kennung nur einmal', () => {
+    const fein = lies<{ features: Array<{ id: string }> }>('weltkarte-detail.json')
+    const ids = new Set(fein.features.map((f) => f.id))
+    expect(ids.size).toBe(fein.features.length)
   })
 
   it('kennt die Umrisse der grossen bespielten Laender', () => {
