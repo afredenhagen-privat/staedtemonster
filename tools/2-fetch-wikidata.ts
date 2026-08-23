@@ -23,6 +23,7 @@ import { PATHS, ensureDirs, readJson, writeJson } from './paths.ts'
 import { sparql, val } from './sparql.ts'
 import { fetchCached, isCached, mapLimit, progress, sleep } from './http.ts'
 import { normalize } from '../src/core/search.ts'
+import { entfernungKm } from '../src/core/geo.ts'
 import type { GeoDaten, GeoStadt } from './1-fetch-geonames.ts'
 
 export interface WikidataEintrag {
@@ -189,16 +190,6 @@ const apiFehler = new Map<string, number>()
  * Nachbarstadt auszuschliessen.
  */
 const MAX_ENTFERNUNG_KM = 30
-
-function entfernungKm(aLat: number, aLon: number, bLat: number, bLon: number): number {
-  const R = 6371
-  const rad = (g: number) => (g * Math.PI) / 180
-  const dLat = rad(bLat - aLat)
-  const dLon = rad(bLon - aLon)
-  const h =
-    Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLon / 2) ** 2
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)))
-}
 
 /**
  * Meint dieser Artikeltitel diesen Ort?
