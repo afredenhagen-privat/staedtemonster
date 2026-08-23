@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { loadGameData, loadGebiete, textVersion, type GameData } from './data/load.ts'
-import type { Thema } from './data/storage.ts'
+import {
+  loadGameData,
+  loadGebiete,
+  loadWeltkarte,
+  textVersion,
+  type GameData,
+  type Weltkarte as WeltkarteDaten,
+} from './data/load.ts'
+import type { Ansicht, Thema } from './data/storage.ts'
 import {
   ladeEinstellungen,
   speichereEinstellungen,
@@ -14,7 +21,6 @@ import {
   createGame,
   takeHint,
   GUESS_OPTIONS,
-  type BaumModus,
   type GameState,
 } from './core/game.ts'
 import { dayKey, dailyIndex, puzzleNumber } from './core/daily.ts'
@@ -25,6 +31,7 @@ import { t, zahl } from './i18n/strings.ts'
 import { GuessInput } from './ui/GuessInput.tsx'
 import { GuessList } from './ui/GuessList.tsx'
 import { Herkunft } from './ui/Herkunft.tsx'
+import { Weltkarte } from './ui/Weltkarte.tsx'
 import { TreeView } from './ui/TreeView.tsx'
 import { ResultCard } from './ui/ResultCard.tsx'
 import { Vollbild } from './ui/Vollbild.tsx'
@@ -38,6 +45,14 @@ type Modus = 'tag' | 'endlos' | 'zen'
  * davon noch genug Staedte uebrig laesst.
  */
 const MINDESTGROESSEN = [0, 150_000, 500_000, 1_000_000, 5_000_000] as const
+
+/** Die drei Ansichten des grossen Feldes: Weltkarte, Gebietsbaum, voller Baum. */
+const ANSICHTEN = ['karte', 'gebiet', 'voll'] as const
+
+const ansichtName =
+  (lang: Lang) =>
+  (a: Ansicht): string =>
+    t(lang, a === 'karte' ? 'ansichtKarte' : a === 'gebiet' ? 'baumGebiet' : 'baumVoll')
 
 /** Feste leere Auswahl. Als Konstante, damit sie keinen Effekt neu auslöst. */
 const LEER: number[] = []
@@ -114,7 +129,7 @@ export function App() {
   const anfang = useMemo(ladeEinstellungen, [])
   const [lang, setLang] = useState<Lang>(anfang.lang)
   const [mindestgroesse, setMindestgroesse] = useState<number>(anfang.mindestgroesse)
-  const [baumModus, setBaumModus] = useState<BaumModus>(anfang.baumModus)
+  const [ansicht, setAnsicht] = useState<Ansicht>(anfang.ansicht)
   const [thema, setThema] = useState<Thema>(anfang.thema)
   const [maxGuesses, setMaxGuesses] = useState<number>(anfang.maxGuesses)
   const [kontinente, setKontinente] = useState<number[]>(anfang.kontinente)
@@ -124,14 +139,15 @@ export function App() {
   const [baumOffen, setBaumOffen] = useState(false)
   const [vollbild, setVollbild] = useState(false)
   const [gebiete, setGebiete] = useState<BlurbData>({})
+  const [weltkarte, setWeltkarte] = useState<WeltkarteDaten | null>(null)
 
   useEffect(() => {
     loadGameData().then(setData, () => setFehler(true))
   }, [])
 
   useEffect(() => {
-    speichereEinstellungen({ lang, mindestgroesse, baumModus, thema, maxGuesses, kontinente, laender })
-  }, [lang, mindestgroesse, baumModus, thema, maxGuesses, kontinente, laender])
+    speichereEinstellungen({ lang, mindestgroesse, ansicht, thema, maxGuesses, kontinente, laender })
+  }, [lang, mindestgroesse, ansicht, thema, maxGuesses, kontinente, laender])
 
   /*
    * Die Farbwahl hängt am Wurzelelement, damit sie ohne Ausnahme für alles
@@ -163,6 +179,22 @@ export function App() {
       abgebrochen = true
     }
   }, [data, lang])
+
+  /*
+   * Die Umrisse kommen erst, wenn jemand die Karte tatsächlich aufschlägt.
+   * Fünfzig Kilobyte für eine Ansicht, die vielleicht nie benutzt wird, wären
+   * bei jedem Start bezahlt.
+   */
+  useEffect(() => {
+    if (ansicht !== 'karte' || weltkarte) return
+    let abgebrochen = false
+    loadWeltkarte().then((k) => {
+      if (!abgebrochen) setWeltkarte(k)
+    })
+    return () => {
+      abgebrochen = true
+    }
+  }, [ansicht, weltkarte])
 
   /**
    * Wählt eine Zielstadt und startet eine Runde.
@@ -278,17 +310,20 @@ export function App() {
     />
   )
 
-  const baum = (
-    <TreeView
-      tree={data.tree}
-      state={state}
-      lang={lang}
-      modus={baumModus}
-      stadtVonKnoten={data.stadtVonKnoten}
-      gebiete={gebiete}
-      steckbriefVersion={textVersion(data, 'steckbriefe.' + lang + '.json')}
-    />
-  )
+  const tafelInhalt =
+    ansicht === 'karte' ? (
+      <Weltkarte data={data} state={state} lang={lang} karte={weltkarte} />
+    ) : (
+      <TreeView
+        tree={data.tree}
+        state={state}
+        lang={lang}
+        modus={ansicht}
+        stadtVonKnoten={data.stadtVonKnoten}
+        gebiete={gebiete}
+        steckbriefVersion={textVersion(data, 'steckbriefe.' + lang + '.json')}
+      />
+    )
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-[1500px] flex-col gap-5 p-4 lg:flex-row lg:items-start lg:gap-8 lg:p-8">
@@ -449,8 +484,8 @@ export function App() {
 
         {baumOffen && !vollbild && (
           <div className="h-[62vh] lg:hidden">
-            <Plattenrahmen lang={lang} modus={baumModus} setzeModus={setBaumModus}>
-              {baum}
+            <Plattenrahmen lang={lang} ansicht={ansicht} setzeAnsicht={setAnsicht}>
+              {tafelInhalt}
             </Plattenrahmen>
           </div>
         )}
@@ -485,11 +520,11 @@ export function App() {
         <div className="hidden flex-1 lg:sticky lg:top-8 lg:block lg:h-[calc(100dvh-4rem)]">
           <Plattenrahmen
             lang={lang}
-            modus={baumModus}
-            setzeModus={setBaumModus}
+            ansicht={ansicht}
+            setzeAnsicht={setAnsicht}
             beiVollbild={() => setVollbild(true)}
           >
-            {baum}
+            {tafelInhalt}
           </Plattenrahmen>
         </div>
       )}
@@ -500,10 +535,10 @@ export function App() {
           beiSchliessen={() => setVollbild(false)}
           steuerung={
             <Segmente
-              werte={['gebiet', 'voll'] as const}
-              aktiv={baumModus}
-              beschriften={(m) => t(lang, m === 'gebiet' ? 'baumGebiet' : 'baumVoll')}
-              waehlen={setBaumModus}
+              werte={ANSICHTEN}
+              aktiv={ansicht}
+              beschriften={ansichtName(lang)}
+              waehlen={setAnsicht}
               schmal
               titel={t(lang, 'baumModusHilfe')}
             />
@@ -545,7 +580,7 @@ export function App() {
             )
           }
         >
-          {baum}
+          {tafelInhalt}
         </Vollbild>
       )}
     </div>
@@ -558,14 +593,14 @@ export function App() {
  */
 function Plattenrahmen({
   lang,
-  modus,
-  setzeModus,
+  ansicht,
+  setzeAnsicht,
   beiVollbild,
   children,
 }: {
   lang: Lang
-  modus: BaumModus
-  setzeModus: (m: BaumModus) => void
+  ansicht: Ansicht
+  setzeAnsicht: (a: Ansicht) => void
   beiVollbild?: () => void
   children: React.ReactNode
 }) {
@@ -575,10 +610,10 @@ function Plattenrahmen({
         <span className="etikett">{t(lang, 'baum')}</span>
         <div className="flex items-center gap-2">
           <Segmente
-            werte={['gebiet', 'voll'] as const}
-            aktiv={modus}
-            beschriften={(m) => t(lang, m === 'gebiet' ? 'baumGebiet' : 'baumVoll')}
-            waehlen={setzeModus}
+            werte={ANSICHTEN}
+            aktiv={ansicht}
+            beschriften={ansichtName(lang)}
+            waehlen={setzeAnsicht}
             schmal
             titel={t(lang, 'baumModusHilfe')}
           />

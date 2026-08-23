@@ -88,7 +88,18 @@ function main(): void {
   built.nodes.forEach((n, i) => {
     if (n.collapsed.length > 0) hidden[String(i)] = n.collapsed
   })
-  const baumData = { ebenen, nodes, hidden }
+  /*
+   * Die ISO-Nummer je Landknoten, fuer die Weltkarte.
+   *
+   * Sie steht hier nach Knotenindex und nicht nach GeoNames-Kennung: baum.json
+   * ist die Datei, die diese Indizes ueberhaupt erst festlegt, und sie liegt mit
+   * ihnen zusammen im Precache. Ein Auseinanderlaufen ist damit ausgeschlossen.
+   */
+  const laenderIso: Record<string, string> = {}
+  built.nodes.forEach((n, i) => {
+    if (n.ebene === 'land' && n.isoNum) laenderIso[String(i)] = n.isoNum
+  })
+  const baumData = { ebenen, nodes, hidden, laenderIso }
 
   // --- staedte.json --------------------------------------------------------
   /*

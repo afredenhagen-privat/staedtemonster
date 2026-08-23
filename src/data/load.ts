@@ -1,3 +1,4 @@
+import type { Feature, FeatureCollection, MultiPolygon, Polygon } from 'geojson'
 import { Tree } from '../core/tree.ts'
 import { SearchIndex } from '../core/search.ts'
 import type { BildData, BlurbData, Lang, MetaData, StadtTuple } from '../core/types.ts'
@@ -20,6 +21,20 @@ export interface StadtEintrag {
   lon: number
 }
 
+/**
+ * Ein Laenderumriss aus Natural Earth, wie Schritt 6 ihn schreibt.
+ *
+ * Bewusst die Standardtypen aus geojson und keine eigenen: d3-geo nimmt genau
+ * diese entgegen, und eine selbstgebaute Entsprechung waere zwar gleich
+ * aufgebaut, aber nicht zuweisbar.
+ *
+ * Das Feld `id` traegt den numerischen ISO-3166-Code, denselben Schluessel wie
+ * GameData.laenderIso.
+ */
+export type WeltkarteFeature = Feature<Polygon | MultiPolygon, { name: string }>
+
+export type Weltkarte = FeatureCollection<Polygon | MultiPolygon, { name: string }>
+
 export interface GameData {
   tree: Tree
   /** Weggefaltete Zwischenebenen je Knotenindex, fuer den Ergebnisschirm. */
@@ -39,6 +54,8 @@ export interface GameData {
   /** Alle bespielten Laender und Kontinente als Knotenindizes. */
   laender: number[]
   kontinente: number[]
+  /** Knotenindex eines Landes auf seine ISO-Nummer, fuer den Umriss auf der Karte. */
+  laenderIso: Record<string, string>
   thumbPrefix: string
   search: SearchIndex
   /** Baumknoten zurueck auf den Stadtindex. */
@@ -61,7 +78,12 @@ let cached: Promise<GameData> | null = null
 export function loadGameData(): Promise<GameData> {
   cached ??= (async () => {
     const [baumRaw, staedteRaw, sucheRaw, meta] = await Promise.all([
-      getJson<{ ebenen: string[]; nodes: never[]; hidden: Record<string, string[]> }>('baum.json'),
+      getJson<{
+        ebenen: string[]
+        nodes: never[]
+        hidden: Record<string, string[]>
+        laenderIso: Record<string, string>
+      }>('baum.json'),
       getJson<{ staedte: StadtTuple[]; thumbPrefix: string }>('staedte.json'),
       getJson<{ entries: [string, number][] }>('suche.json'),
       getJson<MetaData>('meta.json'),
@@ -103,6 +125,7 @@ export function loadGameData(): Promise<GameData> {
       kontinentVonStadt,
       laender: [...laender],
       kontinente: [...kontinente],
+      laenderIso: baumRaw.laenderIso ?? {},
       thumbPrefix: staedteRaw.thumbPrefix,
       search: new SearchIndex({ entries: sucheRaw.entries }),
       stadtVonKnoten,
@@ -152,6 +175,16 @@ export function loadGebiete(lang: Lang, version?: string): Promise<BlurbData> {
  */
 export function loadBilder(version?: string): Promise<BildData> {
   return ladeNach<BildData>('bilder.json', version, {})
+}
+
+/**
+ * Die Laenderumrisse fuer die Kartenansicht.
+ *
+ * Erst bei Bedarf, aber fest im Precache: Wer nie auf die Karte schaltet, laedt
+ * die fuenfzig Kilobyte nie: wer es tut, hat sie danach auch ohne Netz.
+ */
+export function loadWeltkarte(): Promise<Weltkarte> {
+  return ladeNach<Weltkarte>('weltkarte.json', undefined, { type: 'FeatureCollection', features: [] })
 }
 
 /** Der Inhaltsstempel einer nachladbaren Datei, falls die Daten ihn kennen. */

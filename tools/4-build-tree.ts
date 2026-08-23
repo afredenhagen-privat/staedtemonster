@@ -37,6 +37,8 @@ export interface BuiltNode {
   en: string
   /** Namen der weggefalteten Zwischenebenen ueber diesem Knoten, von nah nach fern. */
   collapsed: string[]
+  /** Nur bei Laendern: der numerische ISO-Code, fuer den Umriss auf der Karte. */
+  isoNum?: string
   /** Einleitungsabsatz, damit man im Baum nachlesen kann, was ein Gebiet ist. */
   blurbDe?: Summary
   blurbEn?: Summary
@@ -58,6 +60,7 @@ interface Roh {
   eltern: string | null
   titelDe?: string
   titelEn?: string
+  isoNum?: string
 }
 
 /** Reihenfolge der Ebenen, nur fuer den Bericht am Ende. */
@@ -163,6 +166,7 @@ async function main(): Promise<void> {
       eltern: 'g:' + gross.id,
       titelDe: w.titelDe,
       titelEn: w.titelEn,
+      isoNum: l.isoNum,
     })
   }
 
@@ -307,6 +311,7 @@ async function main(): Promise<void> {
       de: r.de,
       en: r.en,
       collapsed: weggefallen,
+      isoNum: r.isoNum,
     })
     indexVon.set(schluessel, index)
     if (istBlatt) leafIndex[String(r.id)] = index

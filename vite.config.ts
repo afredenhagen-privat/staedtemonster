@@ -29,7 +29,7 @@ export default defineConfig({
       },
       workbox: {
         // Spielkern-Daten kommen fest mit ins Precache: damit ist das Spiel offline spielbar.
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}', 'data/{baum,staedte,suche,meta}.json'],
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}', 'data/{baum,staedte,suche,meta,weltkarte}.json'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         runtimeCaching: [
           {

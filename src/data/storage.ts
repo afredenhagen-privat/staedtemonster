@@ -1,5 +1,14 @@
-import { MAX_GUESSES, type BaumModus } from '../core/game.ts'
+import { MAX_GUESSES } from '../core/game.ts'
 import type { Lang } from '../core/types.ts'
+
+/**
+ * Was im grossen Feld rechts steht.
+ *
+ * 'karte' ist die Weltkarte, die beiden anderen sind der Gebietsbaum in seinen
+ * zwei Tiefen. Sie stehen zusammen in einer Einstellung, weil sie zusammen eine
+ * Frage beantworten: Wie will ich das Erspielte sehen?
+ */
+export type Ansicht = 'karte' | 'gebiet' | 'voll'
 
 /**
  * Ablage im Browser. Alles bleibt auf dem Geraet, es geht nichts an einen Server.
@@ -17,8 +26,8 @@ export interface Einstellungen {
   lang: Lang
   /** Mindesteinwohnerzahl der gesuchten Stadt. Null heisst: der ganze Pool. */
   mindestgroesse: number
-  /** Wie viel von der Gliederung gezeigt wird. */
-  baumModus: BaumModus
+  /** Weltkarte oder Gebietsbaum, und wie tief. */
+  ansicht: Ansicht
   thema: Thema
   /** Versuche je Runde. Infinity heisst ohne Limit. */
   maxGuesses: number
@@ -88,7 +97,7 @@ export function ladeEinstellungen(): Einstellungen {
   return {
     lang: gespeichert.lang ?? browserSprache,
     mindestgroesse: gespeichert.mindestgroesse ?? 150_000,
-    baumModus: gespeichert.baumModus ?? 'gebiet',
+    ansicht: gespeichert.ansicht ?? 'karte',
     thema: gespeichert.thema ?? 'system',
     maxGuesses:
       gespeichert.maxGuesses === OHNE_LIMIT ? Infinity : (gespeichert.maxGuesses ?? MAX_GUESSES),

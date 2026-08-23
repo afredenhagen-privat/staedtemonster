@@ -23,7 +23,12 @@ function lies<T>(datei: string): T {
   return JSON.parse(fs.readFileSync(path.join(DATEN, datei), 'utf8')) as T
 }
 
-const baum = lies<{ ebenen: string[]; nodes: NodeTuple[]; hidden: Record<string, string[]> }>('baum.json')
+const baum = lies<{
+  ebenen: string[]
+  nodes: NodeTuple[]
+  hidden: Record<string, string[]>
+  laenderIso: Record<string, string>
+}>('baum.json')
 const staedteRoh = lies<{ staedte: StadtTuple[]; thumbPrefix: string }>('staedte.json')
 const sucheRoh = lies<{ entries: [string, number][] }>('suche.json')
 const meta = lies<MetaData>('meta.json')
@@ -288,6 +293,65 @@ describe('Nachgeladene Dateien', () => {
     expect(meta.counts.staedte).toBe(staedte.length)
     expect(meta.counts.laender).toBe(baum.nodes.filter((_, i) => tree.ebeneOf(i) === 'land').length)
     expect(meta.builtAt).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+})
+
+describe('Weltkarte', () => {
+  const karte = lies<{
+    type: string
+    features: Array<{ id: string; properties: { name: string }; geometry: { type: string } }>
+  }>('weltkarte.json')
+
+  it('ist eine Sammlung von Laenderumrissen', () => {
+    expect(karte.type).toBe('FeatureCollection')
+    expect(karte.features.length).toBeGreaterThan(150)
+    for (const f of karte.features) {
+      expect(['Polygon', 'MultiPolygon'], f.properties.name).toContain(f.geometry.type)
+      /*
+       * Die Kennung ist entweder eine ISO-Nummer oder eine Ersatzkennung mit
+       * "x-" davor. Nordzypern und Somaliland fuehrt Natural Earth ohne Nummer,
+       * weil ihre Staatlichkeit umstritten ist.
+       */
+      expect(f.id, f.properties.name).toMatch(/^(\d{3}|x-[a-z0-9-]+)$/)
+    }
+  })
+
+  it('vergibt jede Kennung nur einmal', () => {
+    const ids = new Set(karte.features.map((f) => f.id))
+    expect(ids.size).toBe(karte.features.length)
+  })
+
+  it('findet zu fast jedem bespielten Land einen Umriss', () => {
+    const aufDerKarte = new Set(karte.features.map((f) => String(f.id)))
+    const laender = Object.entries(baum.laenderIso)
+    expect(laender.length).toBeGreaterThan(150)
+
+    const ohneUmriss = laender.filter(([, iso]) => !aufDerKarte.has(iso))
+    /*
+     * Ein paar Kleinstaaten fehlen und muessen fehlen duerfen: In der
+     * Aufloesung 1:110 Millionen sind Hongkong, Macau und Singapur Teil ihres
+     * Nachbarn, und dem Kosovo hat GeoNames gar keine ISO-Nummer gegeben. Ihre
+     * Staedte erscheinen trotzdem als Punkt, nur ihr Land leuchtet nicht mit.
+     */
+    expect(ohneUmriss.length, ohneUmriss.map(([i]) => tree.nameOf(Number(i), 'de')).join(', ')).toBeLessThan(12)
+  })
+
+  it('verweist nur auf vorhandene Landknoten', () => {
+    for (const index of Object.keys(baum.laenderIso)) {
+      const i = Number(index)
+      expect(i).toBeGreaterThanOrEqual(0)
+      expect(i).toBeLessThan(baum.nodes.length)
+      expect(tree.ebeneOf(i), 'Knoten ' + i).toBe('land')
+    }
+  })
+
+  it('kennt die Umrisse der grossen bespielten Laender', () => {
+    const aufDerKarte = new Set(karte.features.map((f) => String(f.id)))
+    for (const name of ['Deutschland', 'Frankreich', 'Brasilien', 'Japan', 'Australien']) {
+      const node = baum.nodes.findIndex((_, i) => tree.ebeneOf(i) === 'land' && tree.nameOf(i, 'de') === name)
+      expect(node, name).toBeGreaterThanOrEqual(0)
+      expect(aufDerKarte, name).toContain(baum.laenderIso[String(node)])
+    }
   })
 })
 

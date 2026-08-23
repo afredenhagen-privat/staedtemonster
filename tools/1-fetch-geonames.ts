@@ -20,6 +20,14 @@ import { GROSSREGION_VON_LAND } from './regionen.ts'
 
 export interface GeoLand {
   iso: string
+  /**
+   * Numerischer ISO-3166-Code, dreistellig mit fuehrenden Nullen.
+   *
+   * Er verbindet das Land mit seinem Umriss auf der Weltkarte: Natural Earth
+   * kennt weder GeoNames-Kennungen noch Laendernamen als verlaesslichen
+   * Schluessel, wohl aber diese Nummer.
+   */
+  isoNum: string
   /** Englischer Name aus GeoNames. Der deutsche kommt aus Wikidata. */
   name: string
   /** Kontinentcode aus der Grossregion, nicht aus GeoNames. Siehe regionen.ts. */
@@ -194,6 +202,8 @@ async function main(): Promise<void> {
 
     laender.push({
       iso,
+      // GeoNames schreibt die Nummer ohne fuehrende Nullen, Natural Earth mit.
+      isoNum: (f[2] ?? '').padStart(3, '0'),
       name: f[4],
       kontinent: gross.kontinent,
       geonameid,

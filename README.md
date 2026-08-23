@@ -10,6 +10,21 @@ dein Tipp und die Lösung gemeinsam haben. Aus "Lyon und die Lösung liegen beid
 Sieben Ebenen tief — Welt, Kontinent, Großregion, Land, Region, Bezirk, Stadt. Deutsch und Englisch,
 Tagesrätsel ohne Server, installierbar als PWA.
 
+## Drei Ansichten
+
+Rechts steht wahlweise die **Weltkarte** oder der **Gebietsbaum** in zwei Tiefen.
+
+Auf der Karte erscheint jeder Tipp als Punkt — und um die drei besten ein Ring im Abstand seiner
+Luftlinie. Auf jedem Ring liegt die Lösung; wo drei sich schneiden, steht sie. Zusätzlich leuchtet
+das Gebiet, das bereits eingegrenzt ist: Weiß man erst "Asien", leuchtet ganz Asien, weiß man
+"Japan", nur Japan.
+
+Die Umrisse kommen von [Natural Earth](https://www.naturalearthdata.com/) in der Auflösung
+1:110 Millionen, gemeinfrei und als fertiges GeoJSON neben den übrigen Spieldaten. Es sind keine
+Kacheln aus dem Netz — die Karte funktioniert offline wie alles andere hier auch. Sieben Kleinstaaten
+haben in dieser Auflösung keinen eigenen Umriss (Hongkong, Macau und Singapur gehen im Nachbarn auf);
+ihre Städte erscheinen trotzdem als Punkt, nur ihr Land leuchtet nicht mit.
+
 Zu jedem Tipp steht außerdem die **Luftlinie** in Kilometern. Das ist die zweite, unabhängige
 Auskunft neben der Gebietsebene — und oft die ehrlichere: Aachen und Görlitz teilen sich
 Deutschland und liegen siebenhundert Kilometer auseinander, Aachen und Maastricht treffen sich erst
@@ -82,7 +97,7 @@ dauert etwa eine halbe Stunde, danach greift der Cache unter `data/cache/` und e
 npm run data:all
 ```
 
-Die fünf Schritte einzeln:
+Die sechs Schritte einzeln:
 
 | Schritt | Befehl | Was passiert |
 |---|---|---|
@@ -91,6 +106,7 @@ Die fünf Schritte einzeln:
 | 3 | `npm run data:enrich` | Steckbriefe bei Wikipedia und Bildnachweise bei Commons holen |
 | 4 | `npm run data:tree` | Spielbaum bauen, leere Ebenen wegfalten, Gebietstexte holen |
 | 5 | `npm run data:emit` | Spieldateien nach `public/data/` schreiben und prüfen |
+| 6 | `npm run data:karte` | Länderumrisse aus Natural Earth als GeoJSON ablegen |
 
 ### Warum Schritt 2 zwei Wege geht
 
@@ -150,6 +166,7 @@ npm run build
 | Wikidata | CC0 | deutsche und englische Namen, Artikelverweise, Bildverweise |
 | Wikipedia | CC BY-SA 4.0 | Steckbriefe und Gebietstexte, Quelle wird im Spiel genannt |
 | Wikimedia Commons | je Bild einzeln | Stadtbilder, Urheber und Lizenz werden am Bild angezeigt |
+| Natural Earth | gemeinfrei | Länderumrisse der Kartenansicht |
 
 Die Bildrechte sind der einzige Punkt mit echtem Kleingedruckten. Die Pipeline sammelt Urheber und
 Lizenz zu jedem Bild ein und lässt ein Bild ohne diese Angaben gar nicht erst durch.
