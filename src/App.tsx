@@ -33,6 +33,7 @@ import { GuessList } from './ui/GuessList.tsx'
 import { Herkunft } from './ui/Herkunft.tsx'
 import { Weltkarte } from './ui/Weltkarte.tsx'
 import { TreeView } from './ui/TreeView.tsx'
+import { HubLink } from './ui/HubLink.tsx'
 import { ResultCard } from './ui/ResultCard.tsx'
 import { Vollbild } from './ui/Vollbild.tsx'
 
@@ -329,6 +330,7 @@ export function App() {
     <div className="mx-auto flex min-h-dvh max-w-[1500px] flex-col gap-5 p-4 lg:flex-row lg:items-start lg:gap-8 lg:p-8">
       <div className="flex w-full flex-col gap-5 lg:max-w-sm">
         <header className="border-b border-linie pb-4">
+          <HubLink className="etikett mb-2 inline-block py-1 transition hover:text-knochen" />
           <div className="flex items-start justify-between gap-3">
             <div>
               <h1 className="font-tafel text-[28px] leading-none tracking-tight text-knochen">
